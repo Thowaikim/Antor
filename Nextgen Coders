@@ -1,0 +1,1292 @@
+#include<bits/stdc++.h>
+using namespace std;
+
+
+struct User {
+    string username;
+    string password;
+    string role;
+    string email;
+};
+
+struct Question {
+    string text;
+    vector<string> options;
+    int correct_index;
+    string hint;
+    string topic;
+    string difficulty;
+};
+
+struct Quiz {
+    string name;
+    vector<int> question_indices;
+    int duration_minutes;
+    vector<string> topics;
+    int num_questions;
+    string difficulty_filter;
+};
+
+struct Result {
+    string student_username;
+    string quiz_name;
+    int score;
+    int total_questions;
+    vector<string> weak_topics;
+    time_t timestamp;
+    bool cheated;
+    string certificate_id;
+};
+
+
+vector<User> users;
+vector<Question> question_bank;
+vector<Quiz> quizzes;
+vector<Result> results;
+
+const string USERS_FILE = "users.txt";
+const string QUESTIONS_FILE = "questions.txt";
+const string QUIZZES_FILE = "quizzes.txt";
+const string RESULTS_FILE = "results.txt";
+const string CERTIFICATES_DIR = "certificates/";
+
+bool timer_expired = false;
+bool quiz_active = false;
+
+void clearScreen();
+void pauseScreen();
+void showHeader(const string& title);
+void loadAllData();
+void saveAllData();
+bool userExists(const string& username);
+User* loginUser();
+void registerUser();
+void adminMenu(User* admin);
+void teacherMenu(User* teacher);
+void studentMenu(User* student);
+void addQuestion();
+void listQuestions();
+void deleteQuestion();
+void createQuiz();
+void listQuizzes();
+void deleteQuiz();
+void takeQuiz(User* student);
+void showResults();
+void leaderboard();
+void addUserByAdmin();
+void deleteUserByAdmin();
+void listUsers();
+void preloadData();
+string getCurrentTime();
+void runTimer(int minutes);
+void displayTimer(int remaining, int total);
+vector<int> getQuizQuestions(const Quiz& quiz);
+void saveResult(const Result& result);
+void showQuizResult(const Result& result, User* student);
+
+
+int main() {
+    srand(time(0));
+
+    #ifdef _WIN32
+
+    #else
+        system("mkdir -p certificates 2>/dev/null");
+    #endif
+
+    loadAllData();
+    preloadData();
+
+    while (true) {
+        clearScreen();
+        cout << "====================================================\n";
+        cout << "         ONLINE QUIZ MANAGEMENT SYSTEM\n";
+        cout << "             Made By NEXTGEN CODERS\n";
+        cout << "====================================================\n\n";
+
+        cout << "MAIN MENU:\n";
+        cout << "1. REGISTER NEW ACCOUNT\n";
+        cout << "2. LOGIN TO SYSTEM\n";
+        cout << "3. EXIT SYSTEM\n\n";
+
+        cout << "Enter your choice (1-3): ";
+
+        int choice;
+        cin >> choice;
+
+        if (cin.fail()) {
+            cin.clear();
+            cin.ignore(1000, '\n');
+            cout << "\nInvalid input! Please enter a number.\n";
+            pauseScreen();
+            continue;
+        }
+
+        switch (choice) {
+            case 1:
+                registerUser();
+                break;
+            case 2: {
+                User* loggedInUser = loginUser();
+                if (loggedInUser) {
+                    if (loggedInUser->role == "admin") {
+                        adminMenu(loggedInUser);
+                    } else if (loggedInUser->role == "teacher") {
+                        teacherMenu(loggedInUser);
+                    } else if (loggedInUser->role == "student") {
+                        studentMenu(loggedInUser);
+                    }
+                }
+                break;
+            }
+            case 3:
+                saveAllData();
+                cout << "\nThank you for using Online Quiz System!\n";
+                cout << "Goodbye!\n";
+                return 0;
+            default:
+                cout << "\nInvalid choice! Please select 1-3.\n";
+                pauseScreen();
+        }
+    }
+
+    return 0;
+}
+
+void clearScreen() {
+    #ifdef _WIN32
+        system("cls");
+    #else
+        system("clear");
+    #endif
+}
+
+void pauseScreen() {
+    cout << "\nPress Enter to continue...";
+    cin.ignore();
+    cin.get();
+}
+
+void showHeader(const string& title) {
+    clearScreen();
+    cout << "====================================================\n";
+    cout << "                 " << title << "\n";
+    cout << "====================================================\n\n";
+}
+
+string getCurrentTime() {
+    time_t now = time(0);
+    char* dt = ctime(&now);
+    string timeStr(dt);
+    timeStr.pop_back();
+    return timeStr;
+}
+
+
+void loadAllData() {
+    // Load users
+    ifstream userFile(USERS_FILE);
+    if (userFile.is_open()) {
+        string line;
+        while (getline(userFile, line)) {
+            if (!line.empty()) {
+                stringstream ss(line);
+                User u;
+                getline(ss, u.username, '|');
+                getline(ss, u.password, '|');
+                getline(ss, u.role, '|');
+                getline(ss, u.email);
+                users.push_back(u);
+            }
+        }
+        userFile.close();
+    }
+
+
+    ifstream qFile(QUESTIONS_FILE);
+    if (qFile.is_open()) {
+        string line;
+        while (getline(qFile, line)) {
+            if (!line.empty()) {
+                stringstream ss(line);
+                Question q;
+                getline(ss, q.text, '|');
+                string options;
+                getline(ss, options, '|');
+                stringstream optStream(options);
+                string opt;
+                while (getline(optStream, opt, ',')) {
+                    q.options.push_back(opt);
+                }
+                ss >> q.correct_index;
+                ss.ignore();
+                getline(ss, q.hint, '|');
+                getline(ss, q.topic, '|');
+                getline(ss, q.difficulty);
+                question_bank.push_back(q);
+            }
+        }
+        qFile.close();
+    }
+
+
+    ifstream quizFile(QUIZZES_FILE);
+    if (quizFile.is_open()) {
+        string line;
+        while (getline(quizFile, line)) {
+            if (!line.empty()) {
+                stringstream ss(line);
+                Quiz qz;
+                getline(ss, qz.name, '|');
+                ss >> qz.duration_minutes;
+                ss.ignore();
+                string indices;
+                getline(ss, indices, '|');
+                stringstream idxStream(indices);
+                string idx;
+                while (getline(idxStream, idx, ',')) {
+                    if (!idx.empty()) qz.question_indices.push_back(stoi(idx));
+                }
+                string topics;
+                getline(ss, topics, '|');
+                stringstream topicStream(topics);
+                string topic;
+                while (getline(topicStream, topic, ',')) {
+                    if (!topic.empty()) qz.topics.push_back(topic);
+                }
+                ss >> qz.num_questions;
+                ss.ignore();
+                getline(ss, qz.difficulty_filter);
+                quizzes.push_back(qz);
+            }
+        }
+        quizFile.close();
+    }
+
+
+    ifstream resFile(RESULTS_FILE);
+    if (resFile.is_open()) {
+        string line;
+        while (getline(resFile, line)) {
+            if (!line.empty()) {
+                stringstream ss(line);
+                Result r;
+                getline(ss, r.student_username, '|');
+                getline(ss, r.quiz_name, '|');
+                ss >> r.score >> r.total_questions;
+                ss.ignore();
+                string weak;
+                getline(ss, weak, '|');
+                stringstream weakStream(weak);
+                string wt;
+                while (getline(weakStream, wt, ',')) {
+                    if (!wt.empty()) r.weak_topics.push_back(wt);
+                }
+                ss >> r.timestamp;
+                ss.ignore();
+                int cheat;
+                ss >> cheat;
+                r.cheated = (cheat == 1);
+                getline(ss, r.certificate_id);
+                results.push_back(r);
+            }
+        }
+        resFile.close();
+    }
+}
+
+void saveAllData() {
+
+    ofstream userFile(USERS_FILE);
+    for (const auto& u : users) {
+        userFile << u.username << "|" << u.password << "|"
+                << u.role << "|" << u.email << endl;
+    }
+    userFile.close();
+
+    ofstream qFile(QUESTIONS_FILE);
+    for (const auto& q : question_bank) {
+        qFile << q.text << "|";
+        for (size_t i = 0; i < q.options.size(); i++) {
+            qFile << q.options[i];
+            if (i < q.options.size() - 1) qFile << ",";
+        }
+        qFile << "|" << q.correct_index << "|"
+             << q.hint << "|" << q.topic << "|" << q.difficulty << endl;
+    }
+    qFile.close();
+
+
+    ofstream quizFile(QUIZZES_FILE);
+    for (const auto& qz : quizzes) {
+        quizFile << qz.name << "|" << qz.duration_minutes << "|";
+        for (size_t i = 0; i < qz.question_indices.size(); i++) {
+            quizFile << qz.question_indices[i];
+            if (i < qz.question_indices.size() - 1) quizFile << ",";
+        }
+        quizFile << "|";
+        for (size_t i = 0; i < qz.topics.size(); i++) {
+            quizFile << qz.topics[i];
+            if (i < qz.topics.size() - 1) quizFile << ",";
+        }
+        quizFile << "|" << qz.num_questions << "|" << qz.difficulty_filter << endl;
+    }
+    quizFile.close();
+
+
+    ofstream resFile(RESULTS_FILE);
+    for (const auto& r : results) {
+        resFile << r.student_username << "|" << r.quiz_name << "|"
+               << r.score << " " << r.total_questions << "|";
+        for (size_t i = 0; i < r.weak_topics.size(); i++) {
+            resFile << r.weak_topics[i];
+            if (i < r.weak_topics.size() - 1) resFile << ",";
+        }
+        resFile << "|" << r.timestamp << "|"
+               << (r.cheated ? 1 : 0) << "|" << r.certificate_id << endl;
+    }
+    resFile.close();
+}
+
+bool userExists(const string& username) {
+    for (const auto& u : users) {
+        if (u.username == username) return true;
+    }
+    return false;
+}
+
+void registerUser() {
+    showHeader("USER REGISTRATION");
+
+    User newUser;
+
+    cout << "Enter Username: ";
+    cin >> newUser.username;
+
+    if (userExists(newUser.username)) {
+        cout << "\nUsername already exists!\n";
+        pauseScreen();
+        return;
+    }
+
+    cout << "Enter Password: ";
+    cin >> newUser.password;
+
+    cout << "Select Role (admin/teacher/student): ";
+    cin >> newUser.role;
+
+    cout << "Enter Email: ";
+    cin >> newUser.email;
+
+    users.push_back(newUser);
+    saveAllData();
+
+    cout << "\nRegistration successful! You can now login.\n";
+    pauseScreen();
+}
+
+User* loginUser() {
+    showHeader("USER LOGIN");
+
+    string username, password;
+
+    cout << "Username: ";
+    cin >> username;
+
+    cout << "Password: ";
+    cin >> password;
+
+    for (auto& user : users) {
+        if (user.username == username && user.password == password) {
+            cout << "\nLogin successful! Welcome, " << username << "!\n";
+            pauseScreen();
+            return &user;
+        }
+    }
+
+    cout << "\nInvalid username or password!\n";
+    pauseScreen();
+    return nullptr;
+}
+
+void adminMenu(User* admin) {
+    while (true) {
+        showHeader("ADMIN DASHBOARD - " + admin->username);
+
+        cout << "ADMIN OPTIONS:\n";
+        cout << "1. View All Users\n";
+        cout << "2. Add New User\n";
+        cout << "3. Remove User\n";
+        cout << "4. System Statistics\n";
+        cout << "5. Logout\n\n";
+
+        cout << "Enter your choice (1-5): ";
+
+        int choice;
+        cin >> choice;
+
+        switch (choice) {
+            case 1:
+                listUsers();
+                break;
+            case 2:
+                addUserByAdmin();
+                break;
+            case 3:
+                deleteUserByAdmin();
+                break;
+            case 4: {
+                showHeader("SYSTEM STATISTICS");
+                cout << "SYSTEM OVERVIEW\n";
+                cout << "----------------\n\n";
+                cout << "Users: " << users.size() << endl;
+                cout << "Questions: " << question_bank.size() << endl;
+                cout << "Quizzes: " << quizzes.size() << endl;
+                cout << "Results: " << results.size() << endl;
+                cout << "\nCurrent Time: " << getCurrentTime() << endl;
+                pauseScreen();
+                break;
+            }
+            case 5:
+                cout << "\nLogging out...\n";
+                pauseScreen();
+                return;
+            default:
+                cout << "\nInvalid choice!\n";
+                pauseScreen();
+        }
+    }
+}
+
+void listUsers() {
+    showHeader("ALL USERS");
+
+    if (users.empty()) {
+        cout << "No users found in the system.\n";
+        pauseScreen();
+        return;
+    }
+
+    cout << "No | Username        | Role       | Email\n";
+    cout << "---+-----------------+------------+----------------------\n";
+
+    for (size_t i = 0; i < users.size(); i++) {
+        cout << setw(2) << i << " | "
+             << setw(15) << left << users[i].username << " | "
+             << setw(10) << users[i].role << " | "
+             << users[i].email << endl;
+    }
+
+    pauseScreen();
+}
+
+void addUserByAdmin() {
+    showHeader("ADD NEW USER");
+
+    User newUser;
+
+    cout << "Enter Username: ";
+    cin >> newUser.username;
+
+    if (userExists(newUser.username)) {
+        cout << "\nUsername already exists!\n";
+        pauseScreen();
+        return;
+    }
+
+    cout << "Enter Password: ";
+    cin >> newUser.password;
+
+    cout << "Select Role (admin/teacher/student): ";
+    cin >> newUser.role;
+
+    cout << "Enter Email: ";
+    cin >> newUser.email;
+
+    users.push_back(newUser);
+    saveAllData();
+
+    cout << "\nUser added successfully!\n";
+    pauseScreen();
+}
+
+void deleteUserByAdmin() {
+    listUsers();
+
+    if (users.empty()) return;
+
+    cout << "\nEnter user number to delete: ";
+    int index;
+    cin >> index;
+
+    if (index < 0 || index >= (int)users.size()) {
+        cout << "\nInvalid user number!\n";
+        pauseScreen();
+        return;
+    }
+
+    if (users[index].role == "admin") {
+        cout << "\nCannot delete admin users!\n";
+        pauseScreen();
+        return;
+    }
+
+    cout << "\nAre you sure you want to delete user '"
+         << users[index].username << "'? (y/n): ";
+    char confirm;
+    cin >> confirm;
+
+    if (confirm == 'y' || confirm == 'Y') {
+        users.erase(users.begin() + index);
+        saveAllData();
+        cout << "\nUser deleted successfully!\n";
+    } else {
+        cout << "\nDeletion cancelled.\n";
+    }
+
+    pauseScreen();
+}
+
+void teacherMenu(User* teacher) {
+    while (true) {
+        showHeader("TEACHER DASHBOARD - " + teacher->username);
+
+        cout << "TEACHER OPTIONS:\n";
+        cout << "1. Add New Question\n";
+        cout << "2. View All Questions\n";
+        cout << "3. Delete Question\n";
+        cout << "4. Create New Quiz\n";
+        cout << "5. View All Quizzes\n";
+        cout << "6. Delete Quiz\n";
+        cout << "7. View Student Results\n";
+        cout << "8. Logout\n\n";
+
+        cout << "Enter your choice (1-8): ";
+
+        int choice;
+        cin >> choice;
+
+        switch (choice) {
+            case 1:
+                addQuestion();
+                break;
+            case 2:
+                listQuestions();
+                break;
+            case 3:
+                deleteQuestion();
+                break;
+            case 4:
+                createQuiz();
+                break;
+            case 5:
+                listQuizzes();
+                break;
+            case 6:
+                deleteQuiz();
+                break;
+            case 7:
+                showResults();
+                break;
+            case 8:
+                cout << "\nLogging out...\n";
+                pauseScreen();
+                return;
+            default:
+                cout << "\nInvalid choice!\n";
+                pauseScreen();
+        }
+    }
+}
+
+void addQuestion() {
+    showHeader("ADD NEW QUESTION");
+
+    Question q;
+
+    cout << "Enter Question: ";
+    cin.ignore();
+    getline(cin, q.text);
+
+    cout << "\nEnter 4 Options:\n";
+    for (int i = 0; i < 4; i++) {
+        cout << "Option " << (i + 1) << ": ";
+        string option;
+        getline(cin, option);
+        q.options.push_back(option);
+    }
+
+    cout << "\nEnter Correct Option (1-4): ";
+    cin >> q.correct_index;
+    q.correct_index--;
+
+    cin.ignore();
+    cout << "Enter Hint: ";
+    getline(cin, q.hint);
+
+    cout << "Enter Topic: ";
+    getline(cin, q.topic);
+
+    cout << "Enter Difficulty (easy/medium/hard): ";
+    getline(cin, q.difficulty);
+
+    question_bank.push_back(q);
+    saveAllData();
+
+    cout << "\nQuestion added successfully!\n";
+    pauseScreen();
+}
+
+void listQuestions() {
+    showHeader("ALL QUESTIONS");
+
+    if (question_bank.empty()) {
+        cout << "No questions available.\n";
+        pauseScreen();
+        return;
+    }
+
+    for (size_t i = 0; i < question_bank.size(); i++) {
+        cout << "Question #" << i << ": " << question_bank[i].text << endl;
+        cout << "Options:\n";
+        for (size_t j = 0; j < question_bank[i].options.size(); j++) {
+            cout << "  " << (j + 1) << ") " << question_bank[i].options[j] << endl;
+        }
+        cout << "Correct: " << (question_bank[i].correct_index + 1)
+             << " | Topic: " << question_bank[i].topic
+             << " | Difficulty: " << question_bank[i].difficulty << endl;
+        cout << "Hint: " << question_bank[i].hint << endl;
+        cout << "----------------------------------------------------\n\n";
+    }
+
+    cout << "Total Questions: " << question_bank.size() << endl;
+    pauseScreen();
+}
+
+void deleteQuestion() {
+    listQuestions();
+
+    if (question_bank.empty()) return;
+
+    cout << "\nEnter question number to delete: ";
+    int index;
+    cin >> index;
+
+    if (index < 0 || index >= (int)question_bank.size()) {
+        cout << "\nInvalid question number!\n";
+        pauseScreen();
+        return;
+    }
+
+    cout << "\nAre you sure you want to delete this question? (y/n): ";
+    char confirm;
+    cin >> confirm;
+
+    if (confirm == 'y' || confirm == 'Y') {
+        question_bank.erase(question_bank.begin() + index);
+        saveAllData();
+        cout << "\nQuestion deleted successfully!\n";
+    } else {
+        cout << "\nDeletion cancelled.\n";
+    }
+
+    pauseScreen();
+}
+
+void createQuiz() {
+    showHeader("CREATE NEW QUIZ");
+
+    Quiz newQuiz;
+
+    cout << "Enter Quiz Name: ";
+    cin.ignore();
+    getline(cin, newQuiz.name);
+
+    cout << "Enter Duration (minutes): ";
+    cin >> newQuiz.duration_minutes;
+
+    cout << "Enter Number of Questions: ";
+    cin >> newQuiz.num_questions;
+
+    cin.ignore();
+    cout << "Enter Topics (comma separated): ";
+    string topics;
+    getline(cin, topics);
+
+    stringstream ss(topics);
+    string topic;
+    while (getline(ss, topic, ',')) {
+        newQuiz.topics.push_back(topic);
+    }
+
+    cout << "Enter Difficulty Filter (easy/medium/hard/all): ";
+    getline(cin, newQuiz.difficulty_filter);
+
+    vector<int> availableQuestions;
+    // Auto-select questions based on criteria
+    for (size_t i = 0; i < question_bank.size(); i++) {
+        bool topicMatch = newQuiz.topics.empty();
+        for (const auto& t : newQuiz.topics) {
+            if (question_bank[i].topic == t) {
+                topicMatch = true;
+                break;
+            }
+        }
+
+        bool difficultyMatch = (newQuiz.difficulty_filter == "all") ||
+                              (question_bank[i].difficulty == newQuiz.difficulty_filter);
+
+        if (topicMatch && difficultyMatch) {
+            availableQuestions.push_back(i);
+        }
+    }
+
+    if ((int)availableQuestions.size() < newQuiz.num_questions) {
+        cout << "\nWarning: Only " << availableQuestions.size()
+             << " questions match your criteria.\n";
+        cout << "Creating quiz with available questions.\n";
+        newQuiz.num_questions = min(newQuiz.num_questions, (int)availableQuestions.size());
+    }
+
+    random_shuffle(availableQuestions.begin(), availableQuestions.end());
+    for (int i = 0; i < newQuiz.num_questions && i < (int)availableQuestions.size(); i++) {
+        newQuiz.question_indices.push_back(availableQuestions[i]);
+    }
+
+    quizzes.push_back(newQuiz);
+    saveAllData();
+
+    cout << "\nQuiz created successfully!\n";
+    cout << "Quiz Details:\n";
+    cout << "  Name: " << newQuiz.name << endl;
+    cout << "  Duration: " << newQuiz.duration_minutes << " minutes\n";
+    cout << "  Questions: " << newQuiz.num_questions << endl;
+    cout << "  Topics: ";
+    for (const auto& t : newQuiz.topics) cout << t << " ";
+    cout << endl;
+
+    pauseScreen();
+}
+
+void listQuizzes() {
+    showHeader("ALL QUIZZES");
+
+    if (quizzes.empty()) {
+        cout << "No quizzes available.\n";
+        pauseScreen();
+        return;
+    }
+
+    for (size_t i = 0; i < quizzes.size(); i++) {
+        cout << "Quiz #" << i << ": " << quizzes[i].name << endl;
+        cout << "  Duration: " << quizzes[i].duration_minutes
+             << " min | Questions: " << quizzes[i].num_questions
+             << " | Difficulty: " << quizzes[i].difficulty_filter << endl;
+        cout << "  Topics: ";
+        for (size_t j = 0; j < quizzes[i].topics.size(); j++) {
+            cout << quizzes[i].topics[j];
+            if (j < quizzes[i].topics.size() - 1) cout << ", ";
+        }
+        cout << endl;
+        cout << "----------------------------------------------------\n\n";
+    }
+
+    pauseScreen();
+}
+
+void deleteQuiz() {
+    listQuizzes();
+
+    if (quizzes.empty()) return;
+
+    cout << "\nEnter quiz number to delete: ";
+    int index;
+    cin >> index;
+
+    if (index < 0 || index >= (int)quizzes.size()) {
+        cout << "\nInvalid quiz number!\n";
+        pauseScreen();
+        return;
+    }
+
+    cout << "\nAre you sure you want to delete quiz '"
+         << quizzes[index].name << "'? (y/n): ";
+    char confirm;
+    cin >> confirm;
+
+    if (confirm == 'y' || confirm == 'Y') {
+        quizzes.erase(quizzes.begin() + index);
+        saveAllData();
+        cout << "\nQuiz deleted successfully!\n";
+    } else {
+        cout << "\nDeletion cancelled.\n";
+    }
+
+    pauseScreen();
+}
+
+void showResults() {
+    showHeader("STUDENT RESULTS");
+
+    if (results.empty()) {
+        cout << "No results available yet.\n";
+        pauseScreen();
+        return;
+    }
+
+    cout << "No | Student         | Quiz                 | Score   | Time | Status\n";
+    cout << "---+-----------------+----------------------+---------+------+--------\n";
+
+    for (size_t i = 0; i < results.size(); i++) {
+        cout << setw(2) << i << " | "
+             << setw(15) << left << results[i].student_username << " | "
+             << setw(20) << results[i].quiz_name << " | "
+             << setw(3) << results[i].score << "/"
+             << setw(3) << results[i].total_questions << " | "
+             << setw(4) << difftime(time(0), results[i].timestamp) / 60 << "m | "
+             << (results[i].cheated ? "Cheated" : "Normal") << endl;
+    }
+
+    pauseScreen();
+}
+
+void studentMenu(User* student) {
+    while (true) {
+        showHeader("STUDENT DASHBOARD - " + student->username);
+
+        cout << "STUDENT OPTIONS:\n";
+        cout << "1. Take a Quiz\n";
+        cout << "2. View Leaderboard\n";
+        cout << "3. View My Results\n";
+        cout << "4. Logout\n\n";
+
+        cout << "Enter your choice (1-4): ";
+
+        int choice;
+        cin >> choice;
+
+        switch (choice) {
+            case 1:
+                takeQuiz(student);
+                break;
+            case 2:
+                leaderboard();
+                break;
+            case 3: {
+                showHeader("MY RESULTS - " + student->username);
+                bool found = false;
+                for (const auto& r : results) {
+                    if (r.student_username == student->username) {
+                        found = true;
+                        cout << "Quiz: " << r.quiz_name << endl;
+                        cout << "Score: " << r.score << "/" << r.total_questions
+                             << " (" << (r.score * 100 / r.total_questions) << "%)" << endl;
+                        cout << "Date: " << ctime(&r.timestamp);
+                        cout << "Certificate: " << r.certificate_id << endl;
+                        if (r.cheated) {
+                            cout << "Cheating Detected!\n";
+                        }
+                        cout << "----------------------------------------------------\n\n";
+                    }
+                }
+                if (!found) {
+                    cout << "No results found for you.\n";
+                }
+                pauseScreen();
+                break;
+            }
+            case 4:
+                cout << "\nLogging out...\n";
+                pauseScreen();
+                return;
+            default:
+                cout << "\nInvalid choice!\n";
+                pauseScreen();
+        }
+    }
+}
+
+vector<int> getQuizQuestions(const Quiz& quiz) {
+    vector<int> questions;
+
+
+    if (!quiz.question_indices.empty()) {
+        questions = quiz.question_indices;
+        random_shuffle(questions.begin(), questions.end());
+        return questions;
+    }
+
+
+    vector<int> candidates;
+    for (size_t i = 0; i < question_bank.size(); i++) {
+        bool topicMatch = quiz.topics.empty();
+        for (const auto& t : quiz.topics) {
+            if (question_bank[i].topic == t) {
+                topicMatch = true;
+                break;
+            }
+        }
+
+        bool difficultyMatch = (quiz.difficulty_filter == "all") ||
+                              (question_bank[i].difficulty == quiz.difficulty_filter);
+
+        if (topicMatch && difficultyMatch) {
+            candidates.push_back(i);
+        }
+    }
+
+    random_shuffle(candidates.begin(), candidates.end());
+    for (int i = 0; i < quiz.num_questions && i < (int)candidates.size(); i++) {
+        questions.push_back(candidates[i]);
+    }
+
+    random_shuffle(questions.begin(), questions.end());
+    return questions;
+}
+
+void runTimer(int minutes) {
+    int totalSeconds = minutes * 60;
+    for (int i = totalSeconds; i > 0 && quiz_active; i--) {
+        this_thread::sleep_for(chrono::seconds(1));
+    }
+    if (quiz_active) {
+        timer_expired = true;
+    }
+}
+
+void displayTimer(int remaining, int total) {
+    int minutes = remaining / 60;
+    int seconds = remaining % 60;
+
+    cout << "Time Remaining: "
+         << setw(2) << setfill('0') << minutes << ":"
+         << setw(2) << setfill('0') << seconds << " ";
+
+    int progress = 20 - (remaining * 20 / total);
+    cout << "[";
+    for (int i = 0; i < 20; i++) {
+        if (i < progress) cout << "#";
+        else cout << " ";
+    }
+    cout << "]\n";
+}
+
+void takeQuiz(User* student) {
+    if (quizzes.empty()) {
+        showHeader("TAKE QUIZ");
+        cout << "No quizzes available at the moment.\n";
+        pauseScreen();
+        return;
+    }
+
+    listQuizzes();
+
+    cout << "\nEnter quiz number to take: ";
+    int quizIndex;
+    cin >> quizIndex;
+
+    if (quizIndex < 0 || quizIndex >= (int)quizzes.size()) {
+        cout << "\nInvalid quiz number!\n";
+        pauseScreen();
+        return;
+    }
+
+    Quiz& selectedQuiz = quizzes[quizIndex];
+
+    showHeader("QUIZ: " + selectedQuiz.name);
+
+    cout << "Quiz Details:\n";
+    cout << "-------------\n";
+    cout << "Name: " << selectedQuiz.name << endl;
+    cout << "Duration: " << selectedQuiz.duration_minutes << " minutes\n";
+    cout << "Questions: " << selectedQuiz.num_questions << endl;
+    cout << "Topics: ";
+    for (const auto& t : selectedQuiz.topics) cout << t << " ";
+    cout << endl;
+    cout << "Difficulty: " << selectedQuiz.difficulty_filter << endl;
+
+    cout << "\nRules:\n";
+    cout << "  You have " << selectedQuiz.duration_minutes << " minutes\n";
+    cout << "  Type 'h' for hint during quiz\n";
+    cout << "  Timer will be shown for each question\n";
+
+    cout << "\nPress Enter to start the quiz...";
+    cin.ignore();
+    cin.get();
+
+    vector<int> questionIndices = getQuizQuestions(selectedQuiz);
+
+    if (questionIndices.empty()) {
+        cout << "\nNo questions available for this quiz!\n";
+        pauseScreen();
+        return;
+    }
+
+    quiz_active = true;
+    timer_expired = false;
+    thread timerThread(runTimer, selectedQuiz.duration_minutes);
+
+    time_t startTime = time(0);
+    int score = 0;
+    map<string, pair<int, int>> topicPerformance;
+
+    for (size_t i = 0; i < questionIndices.size() && quiz_active; i++) {
+        if (timer_expired) {
+            cout << "\nTime's up! Quiz auto-submitted.\n";
+            break;
+        }
+
+        clearScreen();
+
+        int elapsed = difftime(time(0), startTime);
+        int remaining = selectedQuiz.duration_minutes * 60 - elapsed;
+        if (remaining < 0) remaining = 0;
+
+        cout << "QUIZ IN PROGRESS\n";
+        cout << "----------------\n";
+        displayTimer(remaining, selectedQuiz.duration_minutes * 60);
+        cout << "Question " << (i + 1) << " of " << questionIndices.size()
+             << " | Topic: " << question_bank[questionIndices[i]].topic
+             << " | Difficulty: " << question_bank[questionIndices[i]].difficulty << "\n\n";
+
+        cout << question_bank[questionIndices[i]].text << "\n\n";
+
+        for (size_t j = 0; j < question_bank[questionIndices[i]].options.size(); j++) {
+            cout << (j + 1) << ") "
+                 << question_bank[questionIndices[i]].options[j] << endl;
+        }
+
+        cout << "\nEnter your answer (1-4) or 'h' for hint: ";
+
+        string answer;
+        getline(cin, answer);
+
+        if (answer == "h" || answer == "H") {
+            cout << "\nHint: " << question_bank[questionIndices[i]].hint << endl;
+            cout << "\nEnter your answer (1-4): ";
+            getline(cin, answer);
+        }
+
+        if (timer_expired) {
+            cout << "\nTime's up! Moving to next question...\n";
+            this_thread::sleep_for(chrono::seconds(2));
+            continue;
+        }
+
+        int userAnswer;
+        try {
+            userAnswer = stoi(answer) - 1;
+        } catch (...) {
+            userAnswer = -1;
+        }
+
+        string topic = question_bank[questionIndices[i]].topic;
+        topicPerformance[topic].second++;
+
+        if (userAnswer == question_bank[questionIndices[i]].correct_index) {
+            cout << "\nCorrect! Well done.\n";
+            score++;
+            topicPerformance[topic].first++;
+        } else {
+            cout << "\nWrong! Correct answer was: "
+                 << (question_bank[questionIndices[i]].correct_index + 1) << endl;
+        }
+
+        if (i < questionIndices.size() - 1) {
+            cout << "\nPress Enter for next question...";
+            cin.get();
+        }
+    }
+
+    quiz_active = false;
+    if (timerThread.joinable()) {
+        timerThread.join();
+    }
+
+    time_t endTime = time(0);
+
+
+    vector<string> weakTopics;
+    for (const auto& tp : topicPerformance) {
+        double accuracy = (tp.second.first * 100.0) / tp.second.second;
+        if (accuracy < 50) {
+            weakTopics.push_back(tp.first);
+        }
+    }
+
+
+    Result result;
+    result.student_username = student->username;
+    result.quiz_name = selectedQuiz.name;
+    result.score = score;
+    result.total_questions = questionIndices.size();
+    result.timestamp = endTime;
+    result.weak_topics = weakTopics;
+
+
+    double timePerQuestion = questionIndices.size() > 0 ?
+                           difftime(endTime, startTime) / questionIndices.size() : 0;
+    result.cheated = timePerQuestion < 3.0;
+
+
+    string certId = "CERT_" + to_string(time(0)) + "_" + student->username;
+    result.certificate_id = certId;
+
+
+    ofstream certFile(CERTIFICATES_DIR + certId + ".txt");
+    certFile << "QUIZ COMPLETION CERTIFICATE\n";
+    certFile << "----------------------------\n\n";
+    certFile << "Awarded to: " << student->username << "\n\n";
+    certFile << "For completing: " << selectedQuiz.name << "\n\n";
+    certFile << "Score: " << score << "/" << questionIndices.size()
+             << " (" << (score * 100 / questionIndices.size()) << "%)\n\n";
+    certFile << "Date: " << ctime(&endTime);
+    certFile << "Certificate ID: " << certId << "\n";
+    certFile.close();
+
+    results.push_back(result);
+    saveAllData();
+
+    // Show results
+    showQuizResult(result, student);
+}
+
+void showQuizResult(const Result& result, User* student) {
+    clearScreen();
+    cout << "QUIZ COMPLETED\n";
+    cout << "--------------\n\n";
+
+    cout << "FINAL RESULTS\n";
+    cout << "-------------\n";
+
+    cout << "Score: " << result.score << "/" << result.total_questions << endl;
+    cout << "Percentage: " << (result.score * 100 / result.total_questions) << "%\n";
+    cout << "Time Taken: " << difftime(result.timestamp, result.timestamp - 300) << " seconds\n";
+
+    if (!result.weak_topics.empty()) {
+        cout << "\nAreas Needing Improvement:\n";
+        for (const auto& topic : result.weak_topics) {
+            cout << "  - " << topic << endl;
+        }
+    }
+
+    if (result.cheated) {
+        cout << "\nWarning: Cheating detected! This attempt may be invalid.\n";
+    }
+
+    cout << "\nCertificate ID: " << result.certificate_id << endl;
+    cout << "Results have been saved to your account.\n";
+
+    cout << "\nPress Enter to return to menu...";
+    cin.get();
+}
+
+void leaderboard() {
+    showHeader("LEADERBOARD");
+
+    if (results.empty()) {
+        cout << "No results available yet.\n";
+        pauseScreen();
+        return;
+    }
+
+    map<string, pair<int, int>> studentScores;
+
+    for (const auto& r : results) {
+        if (!r.cheated) {
+            studentScores[r.student_username].first += r.score;
+            studentScores[r.student_username].second += r.total_questions;
+        }
+    }
+
+    vector<pair<string, double>> leaderboardList;
+    for (const auto& ss : studentScores) {
+        if (ss.second.second > 0) {
+            double percentage = (ss.second.first * 100.0) / ss.second.second;
+            leaderboardList.push_back({ss.first, percentage});
+        }
+    }
+
+    sort(leaderboardList.begin(), leaderboardList.end(),
+        [](const pair<string, double>& a, const pair<string, double>& b) {
+            return a.second > b.second;
+        });
+
+    cout << "TOP PERFORMERS\n";
+    cout << "--------------\n\n";
+
+    cout << "Rank | Username        | Score (%) | Performance\n";
+    cout << "-----+-----------------+-----------+------------\n";
+
+    for (size_t i = 0; i < min(leaderboardList.size(), (size_t)10); i++) {
+        string performance;
+        if (leaderboardList[i].second >= 80) performance = "Excellent";
+        else if (leaderboardList[i].second >= 60) performance = "Good";
+        else if (leaderboardList[i].second >= 40) performance = "Average";
+        else performance = "Needs Improvement";
+
+        cout << setw(3) << (i + 1) << "  | "
+             << setw(15) << left << leaderboardList[i].first << "| "
+             << setw(9) << fixed << setprecision(1) << leaderboardList[i].second << "% | "
+             << performance << endl;
+    }
+
+    pauseScreen();
+}
+
+void saveResult(const Result& result) {
+    results.push_back(result);
+    saveAllData();
+}
+
+void preloadData() {
+
+    if (users.empty()) {
+        users.push_back({"admin", "admin123", "admin", "admin@quiz.com"});
+        users.push_back({"teacher", "teacher123", "teacher", "teacher@quiz.com"});
+        users.push_back({"student", "student123", "student", "student@quiz.com"});
+    }
+
+    if (question_bank.empty()) {
+        vector<Question> sampleQuestions = {
+            {"What is the capital of France?",
+             {"Berlin", "Paris", "Madrid", "Rome"},
+             1, "Think of the Eiffel Tower", "Geography", "easy"},
+
+            {"Which planet is known as the Red Planet?",
+             {"Venus", "Mars", "Jupiter", "Saturn"},
+             1, "It's the fourth planet from the Sun", "Science", "easy"},
+
+            {"What is 15 x 7?",
+             {"95", "100", "105", "110"},
+             2, "10 x 7 = 70, 5 x 7 = 35", "Mathematics", "medium"},
+
+            {"Who wrote 'Romeo and Juliet'?",
+             {"Charles Dickens", "William Shakespeare", "Mark Twain", "Jane Austen"},
+             1, "He's known as the Bard", "Literature", "medium"},
+
+            {"What is the chemical symbol for Gold?",
+             {"Go", "Gd", "Au", "Ag"},
+             2, "From Latin 'Aurum'", "Chemistry", "hard"}
+        };
+
+        question_bank = sampleQuestions;
+    }
+
+    if (quizzes.empty()) {
+        Quiz sampleQuiz;
+        sampleQuiz.name = "General Knowledge Test";
+        sampleQuiz.duration_minutes = 30;
+        sampleQuiz.num_questions = 5;
+        sampleQuiz.topics = {"Geography", "Science", "Mathematics", "Literature", "Chemistry"};
+        sampleQuiz.difficulty_filter = "all";
+
+        for (size_t i = 0; i < min((size_t)5, question_bank.size()); i++) {
+            sampleQuiz.question_indices.push_back(i);
+        }
+
+        quizzes.push_back(sampleQuiz);
+    }
+
+    saveAllData();
+}
